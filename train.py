@@ -19,6 +19,7 @@ DECAY_START = 100
 LR = 0.0002
 BETAS = (0.5, 0.999)
 BATCH_SIZE = 1
+NUM_WORKERS = 4
 SAMPLE_EVERY = 5
 
 
@@ -162,9 +163,16 @@ def train(data_root=DATA_ROOT, out_dir=OUT_DIR):
     with open(log_path, "w", newline="") as f:
         csv.writer(f).writerow(["epoch", "lr", "G_total", "G_adv", "cyc", "idt", "D_A", "D_B"])
 
-    train_ds = UnpairedImageDataset(data_root, split="train") #  how does it split, we didnot define a train test split
-    test_ds = UnpairedImageDataset(data_root, split="test") 
-    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=2) # why batch size 1?
+    # The downloaded dataset is already pre-split into 4 folders on disk: trainA, trainB, testA, testB.
+    # UnpairedImageDataset uses f"{split}A" / f"{split}B" (dataset.py lines 22-23) to pick which folders to load.
+    train_ds = UnpairedImageDataset(data_root, split="train")
+    test_ds = UnpairedImageDataset(data_root, split="test")
+    # Paper default: with InstanceNorm, batch_size=1 works cleanly, keeps VRAM low (4 nets + 6 forward passes),
+    # and empirically gives sharper translations than larger batches in image-to-image GANs.
+    train_loader = DataLoader(
+        train_ds, batch_size=BATCH_SIZE, shuffle=True,
+        num_workers=NUM_WORKERS, pin_memory=torch.cuda.is_available(),
+    )
 
     # Grab 4 fixed test images for consistent visual progress grids
     fixed_a = torch.stack([test_ds[i][0] for i in range(4)]).to(device)
